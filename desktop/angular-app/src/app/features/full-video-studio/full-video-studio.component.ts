@@ -114,7 +114,7 @@ import { ApiService } from '../../core/services/api.service';
         </div>
         <ol class="list-decimal pl-5 text-sm text-muted space-y-1">
           <li>In Audio Studio: mute original, upload replacement, Play preview, Use for subtitles.</li>
-          <li>In Clips Studio: tweak styles, sync offset, Preview render / Export MP4.</li>
+          <li>In Clips Studio: hear the live mix in the preview, tweak styles/offset, then Preview render / Export.</li>
         </ol>
       </section>
     </div>

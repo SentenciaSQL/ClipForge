@@ -1,10 +1,13 @@
 import { DecimalPipe, NgFor, NgIf } from '@angular/common';
 import {
+  AfterViewChecked,
   Component,
   ElementRef,
   OnDestroy,
   OnInit,
+  QueryList,
   ViewChild,
+  ViewChildren,
   inject,
   signal,
 } from '@angular/core';
@@ -14,6 +17,8 @@ import { Subscription, switchMap, timer } from 'rxjs';
 
 import {
   AspectPreset,
+  AudioStudioState,
+  AudioTrack,
   Clip,
   ClipConfiguration,
   ClipConfigurationOut,
@@ -44,13 +49,15 @@ import {
   templateUrl: './clips-studio.component.html',
   styleUrl: './clips-studio.component.scss',
 })
-export class ClipsStudioComponent implements OnInit, OnDestroy {
+export class ClipsStudioComponent implements OnInit, OnDestroy, AfterViewChecked {
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
   private pollSub: Subscription | null = null;
   private pendingClipId: string | null = null;
+  private syncingAudio = false;
 
   @ViewChild('previewPlayer') private previewPlayer?: ElementRef<HTMLVideoElement>;
+  @ViewChildren('liveMixAudio') private liveMixAudios?: QueryList<ElementRef<HTMLAudioElement>>;
 
   readonly Math = Math;
   readonly videos = signal<SourceVideo[]>([]);
@@ -58,6 +65,7 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
   readonly activeClip = signal<Clip | null>(null);
   readonly config = signal<ClipConfiguration | null>(null);
   readonly configOut = signal<ClipConfigurationOut | null>(null);
+  readonly audioState = signal<AudioStudioState | null>(null);
   readonly subtitlePresets = signal<SubtitlePreset[]>([]);
   readonly profiles = signal<ExportProfile[]>([]);
   readonly aspects = signal<AspectPreset[]>([]);
@@ -118,11 +126,18 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.pollSub?.unsubscribe();
+    this.pauseLiveMixAudios();
+  }
+
+  ngAfterViewChecked(): void {
+    this.applyLiveMixVolumes();
   }
 
   loadClips(): void {
+    this.pauseLiveMixAudios();
     this.activeClip.set(null);
     this.config.set(null);
+    this.audioState.set(null);
     this.selectedIds = new Set();
     if (!this.selectedVideoId) {
       this.clips.set([]);
@@ -143,12 +158,15 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
   }
 
   selectClip(clip: Clip): void {
+    this.pauseLiveMixAudios();
     this.activeClip.set(clip);
     this.editStart = clip.start_seconds;
     this.editEnd = clip.end_seconds;
     this.dirty = false;
     this.playheadSeconds.set(0);
     this.activeCueIndex.set(-1);
+    this.audioState.set(null);
+    this.loadAudioMix(clip.id);
     this.api.getClipConfiguration(clip.id).subscribe({
       next: (out) => {
         this.configOut.set(out);
@@ -173,6 +191,24 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
         }
       },
       error: (err) => this.error.set(err?.error?.detail || 'Failed to load clip configuration'),
+    });
+  }
+
+  private loadAudioMix(clipId: string): void {
+    this.api.getAudioStudio(clipId).subscribe({
+      next: (state) => {
+        if (this.activeClip()?.id !== clipId) return;
+        this.audioState.set(state);
+        // Next tick: audio elements render, then sync volumes/mute.
+        queueMicrotask(() => {
+          this.applyLiveMixVolumes();
+          this.syncLiveMixAudios(true);
+        });
+      },
+      error: () => {
+        if (this.activeClip()?.id !== clipId) return;
+        this.audioState.set(null);
+      },
     });
   }
 
@@ -213,6 +249,28 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
       ? video.currentTime
       : Math.max(0, video.currentTime - Number(clip.start_seconds || 0));
     this.playheadSeconds.set(relative);
+    if (this.usesLiveAudioMix(clip)) {
+      this.syncLiveMixAudios();
+    }
+  }
+
+  onPreviewPlay(): void {
+    const clip = this.activeClip();
+    if (!clip || !this.usesLiveAudioMix(clip)) return;
+    this.syncLiveMixAudios(true);
+    void this.playLiveMixAudios();
+  }
+
+  onPreviewPause(): void {
+    this.pauseLiveMixAudios();
+  }
+
+  onPreviewSeeked(): void {
+    this.onPreviewTimeUpdate();
+    const clip = this.activeClip();
+    if (clip && this.usesLiveAudioMix(clip)) {
+      this.syncLiveMixAudios(true);
+    }
   }
 
   seekToCue(index: number): void {
@@ -229,6 +287,9 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
       video.currentTime = Number(clip.start_seconds || 0) + target;
     }
     this.playheadSeconds.set(target);
+    if (this.usesLiveAudioMix(clip)) {
+      this.syncLiveMixAudios(true);
+    }
   }
 
   updateCue(index: number, patch: Partial<SubtitleCue>): void {
@@ -447,6 +508,34 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
     return Boolean(clip.preview_path || clip.output_path);
   }
 
+  /** Live-mix only when the player is on source video (no baked preview/export yet). */
+  usesLiveAudioMix(clip: Clip): boolean {
+    return !this.hasRenderedMedia(clip) && this.liveMixTracks().length > 0;
+  }
+
+  liveMixTracks(): AudioTrack[] {
+    return (this.audioState()?.tracks || []).filter(
+      (track) => track.track_type !== 'original' && Boolean(track.source_path) && !track.muted
+    );
+  }
+
+  originalTrackMuted(): boolean {
+    const original = this.audioState()?.tracks.find((track) => track.track_type === 'original');
+    if (!original) return this.liveMixTracks().length > 0;
+    return Boolean(original.muted) || Number(original.volume || 0) <= 0.001;
+  }
+
+  previewVideoMuted(clip: Clip): boolean {
+    // Baked preview/export already contains the mix — keep its soundtrack.
+    if (this.hasRenderedMedia(clip)) return false;
+    return this.originalTrackMuted();
+  }
+
+  audioTrackUrl(track: AudioTrack): string {
+    const stamp = `${track.created_at || ''}:${track.volume}:${track.offset_seconds}:${track.muted}`;
+    return `${this.api.audioTrackMediaUrl(track.id)}?t=${encodeURIComponent(stamp)}`;
+  }
+
   clipPlayerUrl(clip: Clip): string {
     // Bust cache after each render so the <video> reloads the new file.
     const stamp = encodeURIComponent(clip.updated_at || clip.preview_path || clip.output_path || clip.id);
@@ -467,7 +556,104 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
   playerLabel(clip: Clip): string {
     if (clip.output_path) return 'Playing exported clip (includes Audio Studio mix)';
     if (clip.preview_path) return 'Playing preview render (includes Audio Studio mix)';
-    return 'Playing source video audio — click Preview render to hear replacement/VO mix';
+    if (this.usesLiveAudioMix(clip)) {
+      const labels = this.liveMixTracks()
+        .map((track) => track.label || track.track_type)
+        .join(', ');
+      const originalNote = this.originalTrackMuted() ? '' : ' + original';
+      return `Playing live mix — ${labels}${originalNote}`;
+    }
+    if (this.audioState() && this.originalTrackMuted() && !this.liveMixTracks().length) {
+      return 'Original muted — upload replacement audio in Audio Studio to hear it here';
+    }
+    return 'Playing source video audio';
+  }
+
+  private syncLiveMixAudios(forceSeek = false): void {
+    const video = this.previewPlayer?.nativeElement;
+    const clip = this.activeClip();
+    if (!video || !clip || !this.usesLiveAudioMix(clip) || this.syncingAudio) return;
+    this.syncingAudio = true;
+    try {
+      const start = Math.max(0, Number(this.editStart || clip.start_seconds || 0));
+      const clipTime = Math.max(0, video.currentTime - start);
+      const byId = new Map((this.audioState()?.tracks || []).map((track) => [track.id, track]));
+      this.liveMixAudios?.forEach((ref) => {
+        const audio = ref.nativeElement;
+        const trackId = audio.getAttribute('data-track-id') || '';
+        const track = byId.get(trackId);
+        if (!track) return;
+        audio.volume = Math.max(0, Math.min(1, Number(track.volume || 0)));
+        audio.muted = Boolean(track.muted) || audio.volume <= 0.001;
+        const offset = Number(track.offset_seconds || 0);
+        const target = Math.max(0, clipTime - offset);
+        if (clipTime < offset - 0.02) {
+          if (!audio.paused) audio.pause();
+          if (forceSeek || Math.abs(audio.currentTime) > 0.05) audio.currentTime = 0;
+          return;
+        }
+        if (forceSeek || Math.abs(audio.currentTime - target) > 0.25) {
+          try {
+            audio.currentTime = target;
+          } catch {
+            /* ignore seek race while metadata loads */
+          }
+        }
+        if (!video.paused && audio.paused && !audio.muted) {
+          void audio.play().catch(() => undefined);
+        }
+        if ((video.paused || audio.muted) && !audio.paused) {
+          audio.pause();
+        }
+      });
+    } finally {
+      this.syncingAudio = false;
+    }
+  }
+
+  private async playLiveMixAudios(): Promise<void> {
+    const tasks: Promise<void>[] = [];
+    this.liveMixAudios?.forEach((ref) => {
+      const audio = ref.nativeElement;
+      if (audio.muted) return;
+      tasks.push(
+        audio
+          .play()
+          .then(() => undefined)
+          .catch(() => undefined)
+      );
+    });
+    await Promise.all(tasks);
+  }
+
+  private pauseLiveMixAudios(): void {
+    this.liveMixAudios?.forEach((ref) => {
+      const audio = ref.nativeElement;
+      if (!audio.paused) audio.pause();
+    });
+  }
+
+  private applyLiveMixVolumes(): void {
+    const clip = this.activeClip();
+    const video = this.previewPlayer?.nativeElement;
+    if (!clip || !video) return;
+    if (this.hasRenderedMedia(clip)) {
+      video.muted = false;
+      return;
+    }
+    const byId = new Map((this.audioState()?.tracks || []).map((track) => [track.id, track]));
+    this.liveMixAudios?.forEach((ref) => {
+      const audio = ref.nativeElement;
+      const track = byId.get(audio.getAttribute('data-track-id') || '');
+      if (!track) return;
+      audio.volume = Math.max(0, Math.min(1, Number(track.volume || 0)));
+      audio.muted = Boolean(track.muted) || audio.volume <= 0.001;
+    });
+    video.muted = this.previewVideoMuted(clip);
+    if (!video.muted) {
+      const original = this.audioState()?.tracks.find((track) => track.track_type === 'original');
+      video.volume = Math.max(0, Math.min(1, Number(original?.volume ?? 1)));
+    }
   }
 
   previewVideoOpacity(clip: Clip): number {
@@ -744,7 +930,16 @@ export class ClipsStudioComponent implements OnInit, OnDestroy {
       next: (clips) => {
         this.clips.set(clips);
         const found = clips.find((c) => c.id === id) || null;
-        if (found) this.activeClip.set(found);
+        if (found) {
+          const hadRendered = this.hasRenderedMedia(this.activeClip() || found);
+          this.activeClip.set(found);
+          // After preview/export, drop live-mix elements; after audio invalidates paths, reload mix.
+          if (this.hasRenderedMedia(found)) {
+            this.pauseLiveMixAudios();
+          } else if (hadRendered || !this.audioState()) {
+            this.loadAudioMix(found.id);
+          }
+        }
       },
     });
   }

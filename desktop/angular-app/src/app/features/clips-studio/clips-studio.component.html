@@ -80,12 +80,25 @@
               playsinline
               preload="metadata"
               [src]="activePlayerUrl(clip)"
+              [muted]="previewVideoMuted(clip)"
               [style.opacity]="previewVideoOpacity(clip)"
               (timeupdate)="onPreviewTimeUpdate()"
-              (seeked)="onPreviewTimeUpdate()"
+              (seeked)="onPreviewSeeked()"
+              (play)="onPreviewPlay()"
+              (pause)="onPreviewPause()"
+              (ended)="onPreviewPause()"
             >
               Your browser cannot play this video.
             </video>
+            <ng-container *ngIf="!hasRenderedMedia(clip)">
+              <audio
+                *ngFor="let track of liveMixTracks()"
+                #liveMixAudio
+                preload="auto"
+                [attr.data-track-id]="track.id"
+                [src]="audioTrackUrl(track)"
+              ></audio>
+            </ng-container>
             <div
               class="studio__safe"
               *ngIf="config()?.subtitles?.enabled && (!hasRenderedMedia(clip) || dirty)"
@@ -150,12 +163,17 @@
           <a class="avc-btn-ghost" routerLink="/audio">Replace audio / subtitles</a>
         </div>
         <p class="text-xs text-accent mt-2">{{ playerLabel(clip) }}</p>
-        <p class="text-xs text-amber-300 mt-1" *ngIf="!hasRenderedMedia(clip)">
-          After replacing audio in Audio Studio, run <strong>Preview render</strong> here (or Render with mix)
-          so this player uses the new soundtrack — until then it plays the original source.
+        <p class="text-xs text-accent mt-1" *ngIf="usesLiveAudioMix(clip)">
+          Hearing your Audio Studio mix live (replacement / VO / music). Preview render still bakes
+          subtitles, reframing, and ducking into a file.
+        </p>
+        <p class="text-xs text-amber-300 mt-1" *ngIf="!hasRenderedMedia(clip) && !usesLiveAudioMix(clip)">
+          No replacement audio on this clip yet. Upload one in Audio Studio (or open
+          <a class="underline" routerLink="/audio" [queryParams]="{ clip: clip.id, project: clip.project_id }">Replace audio</a>)
+          — this preview will play it with the picture automatically.
         </p>
         <p class="text-xs text-muted mt-1">
-          To swap the soundtrack: mute/upload in Audio Studio, then Use for subtitles so captions follow the new audio.
+          Captions come from Audio Studio’s “Use for subtitles”. Preview render / Export burns style + mix into MP4.
         </p>
         <p class="text-xs text-muted mt-2" *ngIf="clip.preview_path">Preview: {{ clip.preview_path }}</p>
         <p class="text-xs text-muted mt-1" *ngIf="clip.output_path">Output: {{ clip.output_path }}</p>
