@@ -9,6 +9,7 @@ import {
   GenerationConfiguration,
   ProcessingJob,
   Project,
+  SubtitlePreset,
   Transcription,
   VideoImportResponse,
 } from '../../core/models';
@@ -36,6 +37,7 @@ export class VideoImportComponent implements OnDestroy {
   private pollSub: Subscription | null = null;
 
   readonly projects = signal<Project[]>([]);
+  readonly subtitlePresets = signal<SubtitlePreset[]>([]);
   readonly result = signal<VideoImportResponse | null>(null);
   readonly busy = signal(false);
   readonly busyMessage = signal('Working…');
@@ -47,10 +49,21 @@ export class VideoImportComponent implements OnDestroy {
 
   projectName = '';
   selectedProjectId = '';
+  readyClipPreset = 'tiktok';
+  readyClipAudioMode: 'preserve' | 'replace' = 'preserve';
 
   constructor() {
     this.api.listProjects().subscribe({
       next: (projects) => this.projects.set(projects),
+      error: () => undefined,
+    });
+    this.api.listSubtitlePresets().subscribe({
+      next: (presets) => {
+        this.subtitlePresets.set(presets);
+        if (presets.length && !presets.some((p) => p.slug === this.readyClipPreset)) {
+          this.readyClipPreset = presets[0].slug;
+        }
+      },
       error: () => undefined,
     });
   }
@@ -148,6 +161,28 @@ export class VideoImportComponent implements OnDestroy {
 
   openClipsStudio(): void {
     void this.router.navigate(['/clips']);
+  }
+
+  openAsReadyClip(): void {
+    const imported = this.result();
+    if (!imported) return;
+    this.busy.set(true);
+    this.busyMessage.set('Preparing ready clip…');
+    this.error.set(null);
+    this.api
+      .createFullVideoClip(imported.video.id, this.readyClipPreset, this.readyClipAudioMode)
+      .subscribe({
+        next: (res) => {
+          this.busy.set(false);
+          void this.router.navigate(['/clips'], {
+            queryParams: { video: res.video_id, clip: res.clip.id },
+          });
+        },
+        error: (err) => {
+          this.busy.set(false);
+          this.error.set(this.formatDetail(err) || 'Failed to open as ready clip');
+        },
+      });
   }
 
   private startPolling(jobId: string, videoId: string): void {

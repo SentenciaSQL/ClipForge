@@ -120,29 +120,46 @@ def remove_video(video_id: str, db: Session = Depends(get_db)) -> MessageRespons
 def create_full_video_clip(
     video_id: str,
     subtitle_preset: str = "hormozi",
+    audio_mode: str = "preserve",
     db: Session = Depends(get_db),
 ) -> dict:
     """
-    Create (or refresh) a whole-video clip for replacing audio and burning
-    subtitles without running highlight / short-clip generation.
+    Create (or refresh) a whole-video clip for edit-only workflows — polish an
+    already-clipped file or dub audio — without highlight / short-clip generation.
     """
     from app.schemas.highlights import ClipOut
-    from app.services.full_video_clip import upsert_full_video_clip
+    from app.services.full_video_clip import normalize_audio_mode, upsert_full_video_clip
     from app.services.highlights import clip_to_out
 
     video = get_video(db, video_id)
     if not video:
         raise HTTPException(status_code=404, detail="Video not found")
+    mode = normalize_audio_mode(audio_mode)
     try:
-        clip = upsert_full_video_clip(db, video, subtitle_preset_slug=subtitle_preset)
+        clip = upsert_full_video_clip(
+            db,
+            video,
+            subtitle_preset_slug=subtitle_preset,
+            audio_mode=mode,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     out: ClipOut = clip_to_out(clip)
+    if mode == "replace":
+        message = (
+            "Ready for dubbing — open Audio Studio to replace audio, then Clips Studio for styles/export."
+        )
+    else:
+        message = (
+            "Ready clip loaded — open Clips Studio to edit subtitles, opacity, reframe and export "
+            "(Audio Studio if you want to swap the soundtrack)."
+        )
     return {
         "clip": out.model_dump(mode="json"),
         "project_id": video.project_id,
         "video_id": video.id,
-        "message": "Full-video job ready — open Audio Studio to replace audio, then Clips Studio for subtitles.",
+        "audio_mode": mode,
+        "message": message,
     }
 
 

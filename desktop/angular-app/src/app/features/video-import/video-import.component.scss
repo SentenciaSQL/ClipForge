@@ -132,3 +132,47 @@
 .text-muted {
   color: var(--avc-muted);
 }
+
+.ready-clip {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
+  align-items: end;
+}
+
+@media (max-width: 720px) {
+  .ready-clip {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ready-clip__title {
+  margin-top: 0.35rem;
+  font-family: 'Space Grotesk', 'IBM Plex Sans', sans-serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.ready-clip__actions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--avc-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.or-divider::before,
+.or-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--avc-line);
+}

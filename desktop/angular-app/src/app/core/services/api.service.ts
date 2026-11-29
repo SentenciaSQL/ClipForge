@@ -62,13 +62,26 @@ export class ApiService {
 
   createFullVideoClip(
     videoId: string,
-    subtitlePreset = 'hormozi'
-  ): Observable<{ clip: Clip; project_id: string; video_id: string; message: string }> {
-    const params = new URLSearchParams({ subtitle_preset: subtitlePreset });
-    return this.http.post<{ clip: Clip; project_id: string; video_id: string; message: string }>(
-      `${this.baseUrl}/videos/${videoId}/full-clip?${params.toString()}`,
-      {}
-    );
+    subtitlePreset = 'hormozi',
+    audioMode: 'preserve' | 'replace' = 'preserve'
+  ): Observable<{
+    clip: Clip;
+    project_id: string;
+    video_id: string;
+    audio_mode?: string;
+    message: string;
+  }> {
+    const params = new URLSearchParams({
+      subtitle_preset: subtitlePreset,
+      audio_mode: audioMode,
+    });
+    return this.http.post<{
+      clip: Clip;
+      project_id: string;
+      video_id: string;
+      audio_mode?: string;
+      message: string;
+    }>(`${this.baseUrl}/videos/${videoId}/full-clip?${params.toString()}`, {});
   }
 
   listVideos(projectId?: string): Observable<SourceVideo[]> {

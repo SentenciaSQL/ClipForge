@@ -102,7 +102,7 @@ import {
             class="flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-sm text-muted transition hover:border-line hover:text-ink"
           >
             <svg lucideMic2 class="h-[18px] w-[18px]"></svg>
-            <span>Full video dub</span>
+            <span>Ready clip edit</span>
           </a>
           <a
             routerLink="/exports"
