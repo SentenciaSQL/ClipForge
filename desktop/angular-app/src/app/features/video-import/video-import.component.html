@@ -3,8 +3,9 @@
     <div class="avc-label">Ingest</div>
     <h1 class="avc-title mt-1">Video Import</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted">
-      Drop long-form footage locally. Metadata is extracted with FFprobe — originals are never overwritten.
-      Configure clip generation before starting AI analysis.
+      Drop long-form footage or an already-clipped short. Metadata is extracted with FFprobe — originals
+      are never overwritten. Then either generate AI shorts, or open the file as a ready clip to edit
+      subtitles, audio, opacity and export.
     </p>
   </header>
 
@@ -51,6 +52,44 @@
 
   <ng-container *ngIf="result() as r">
     <app-video-metadata-panel [video]="r.video" [projectName]="r.project.name" />
+
+    <section class="avc-panel ready-clip" *ngIf="!activeJob()">
+      <div class="ready-clip__copy">
+        <div class="avc-label">Already clipped?</div>
+        <h2 class="ready-clip__title">Edit this file as a ready clip</h2>
+        <p class="text-sm text-muted mt-1">
+          Skip transcription and highlight detection. Open Clips Studio to change subtitles, audio,
+          opacity, reframe and export — the whole file is one editable clip.
+        </p>
+      </div>
+      <div class="ready-clip__actions">
+        <label class="text-sm block">
+          <span class="avc-label">Subtitle preset</span>
+          <select class="avc-input mt-1" [(ngModel)]="readyClipPreset">
+            <option *ngFor="let preset of subtitlePresets()" [value]="preset.slug">{{ preset.name }}</option>
+          </select>
+        </label>
+        <label class="text-sm block">
+          <span class="avc-label">Soundtrack</span>
+          <select class="avc-input mt-1" [(ngModel)]="readyClipAudioMode">
+            <option value="preserve">Keep original audio</option>
+            <option value="replace">Mute original (replace later)</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="avc-btn-primary"
+          (click)="openAsReadyClip()"
+          [disabled]="busy()"
+        >
+          {{ busy() ? busyMessage() : 'Open in Clips Studio' }}
+        </button>
+      </div>
+    </section>
+
+    <div class="or-divider" *ngIf="!activeJob()">
+      <span>or generate short clips with AI</span>
+    </div>
 
     <app-clip-generation-wizard
       [video]="r.video"

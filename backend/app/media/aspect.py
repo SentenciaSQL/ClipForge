@@ -66,6 +66,27 @@ def ratio_string(width: int, height: int) -> str:
     return f"{w // g}:{h // g}"
 
 
+def nearest_aspect_key(width: int | None, height: int | None, *, default: str = "9:16") -> str:
+    """Pick the closest named aspect preset for a source frame (used for ready-clip edit)."""
+    if not width or not height or width < 2 or height < 2:
+        return default if default in ASPECT_PRESETS else "9:16"
+    source = float(width) / float(height)
+    best_key = default if default in ASPECT_PRESETS else "9:16"
+    best_delta = float("inf")
+    for key, preset in ASPECT_PRESETS.items():
+        if key == "custom" or preset.ratio_w <= 0 or preset.ratio_h <= 0:
+            continue
+        target = preset.ratio_w / preset.ratio_h
+        delta = abs(source - target)
+        if delta < best_delta:
+            best_delta = delta
+            best_key = key
+    # Extremely non-standard ratios stay custom so we don't force a bad crop.
+    if best_delta > 0.12:
+        return "custom"
+    return best_key
+
+
 def dimensions_for_aspect(
     aspect_key: str,
     *,
