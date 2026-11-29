@@ -46,6 +46,8 @@ export class VideoImportComponent implements OnDestroy {
   readonly activeJob = signal<ProcessingJob | null>(null);
   readonly transcription = signal<Transcription | null>(null);
   readonly clips = signal<Clip[]>([]);
+  /** null until the user picks: ready = already clipped, generate = app cuts shorts */
+  readonly importPath = signal<'ready' | 'generate' | null>(null);
 
   projectName = '';
   selectedProjectId = '';
@@ -101,6 +103,7 @@ export class VideoImportComponent implements OnDestroy {
     this.transcription.set(null);
     this.clips.set([]);
     this.activeJob.set(null);
+    this.importPath.set(null);
     this.api
       .importVideo(
         file,
@@ -118,6 +121,11 @@ export class VideoImportComponent implements OnDestroy {
           this.error.set(this.formatDetail(err) || 'Import failed');
         },
       });
+  }
+
+  choosePath(path: 'ready' | 'generate' | null): void {
+    this.importPath.set(path);
+    this.error.set(null);
   }
 
   onGenerate(config: GenerationConfiguration): void {

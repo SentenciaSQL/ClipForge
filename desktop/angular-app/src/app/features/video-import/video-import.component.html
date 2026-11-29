@@ -3,9 +3,8 @@
     <div class="avc-label">Ingest</div>
     <h1 class="avc-title mt-1">Video Import</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted">
-      Drop long-form footage or an already-clipped short. Metadata is extracted with FFprobe — originals
-      are never overwritten. Then either generate AI shorts, or open the file as a ready clip to edit
-      subtitles, audio, opacity and export.
+      Import a file, then choose one path: edit a video that is already clipped, or let ClipForge find
+      and cut short clips from a longer video.
     </p>
   </header>
 
@@ -53,13 +52,79 @@
   <ng-container *ngIf="result() as r">
     <app-video-metadata-panel [video]="r.video" [projectName]="r.project.name" />
 
-    <section class="avc-panel ready-clip" *ngIf="!activeJob()">
-      <div class="ready-clip__copy">
-        <div class="avc-label">Already clipped?</div>
-        <h2 class="ready-clip__title">Edit this file as a ready clip</h2>
+    <section class="avc-panel path-choice" *ngIf="!activeJob()">
+      <div class="path-choice__head">
+        <div class="avc-label">Choose a path</div>
+        <h2 class="path-choice__title">What kind of video did you import?</h2>
         <p class="text-sm text-muted mt-1">
-          Skip transcription and highlight detection. Open Clips Studio to change subtitles, audio,
-          opacity, reframe and export — the whole file is one editable clip.
+          Pick one. The rest of the screen only shows the options for that path.
+        </p>
+      </div>
+
+      <div class="path-cards" role="radiogroup" aria-label="Import path">
+        <button
+          type="button"
+          class="path-card"
+          role="radio"
+          [attr.aria-checked]="importPath() === 'ready'"
+          [class.path-card--active]="importPath() === 'ready'"
+          (click)="choosePath('ready')"
+          [disabled]="busy()"
+        >
+          <div class="path-card__eyebrow">Already clipped</div>
+          <div class="path-card__name">Edit this file as-is</div>
+          <p class="path-card__desc">
+            The video is already a finished short/clip. Skip AI. Only change subtitles, audio,
+            opacity, reframe and export.
+          </p>
+          <ul class="path-card__list">
+            <li>No transcription</li>
+            <li>No highlight detection</li>
+            <li>Opens Clips Studio on this whole file</li>
+          </ul>
+        </button>
+
+        <button
+          type="button"
+          class="path-card"
+          role="radio"
+          [attr.aria-checked]="importPath() === 'generate'"
+          [class.path-card--active]="importPath() === 'generate'"
+          (click)="choosePath('generate')"
+          [disabled]="busy()"
+        >
+          <div class="path-card__eyebrow">Long video</div>
+          <div class="path-card__name">Let ClipForge cut shorts</div>
+          <p class="path-card__desc">
+            This is a longer source. Run transcription + highlight detection so the app finds and
+            creates candidate clips for you.
+          </p>
+          <ul class="path-card__list">
+            <li>AI analysis</li>
+            <li>Multiple short clips</li>
+            <li>Then review each clip in Clips Studio</li>
+          </ul>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="path-choice__reset"
+        *ngIf="importPath()"
+        (click)="choosePath(null)"
+        [disabled]="busy()"
+      >
+        Change path
+      </button>
+    </section>
+
+    <section class="avc-panel ready-clip" *ngIf="!activeJob() && importPath() === 'ready'">
+      <div class="ready-clip__copy">
+        <div class="avc-label">Path A · Already clipped</div>
+        <h2 class="ready-clip__title">Open for editing</h2>
+        <p class="text-sm text-muted mt-1">
+          Keeps the full file as one clip. No AI clipping. Configure a subtitle preset and whether to
+          keep the original soundtrack.
         </p>
       </div>
       <div class="ready-clip__actions">
@@ -82,24 +147,30 @@
           (click)="openAsReadyClip()"
           [disabled]="busy()"
         >
-          {{ busy() ? busyMessage() : 'Open in Clips Studio' }}
+          {{ busy() ? busyMessage() : 'Open ready clip in Clips Studio' }}
         </button>
       </div>
     </section>
 
-    <div class="or-divider" *ngIf="!activeJob()">
-      <span>or generate short clips with AI</span>
-    </div>
-
-    <app-clip-generation-wizard
-      [video]="r.video"
-      [busy]="busy()"
-      (generate)="onGenerate($event)"
-    />
+    <section class="generate-path" *ngIf="!activeJob() && importPath() === 'generate'">
+      <div class="avc-panel generate-path__banner">
+        <div class="avc-label">Path B · App will clip</div>
+        <h2 class="ready-clip__title">Configure AI short-clip generation</h2>
+        <p class="text-sm text-muted mt-1">
+          ClipForge will transcribe the video, detect highlights, and create multiple candidate shorts.
+          This is not for videos that are already clipped.
+        </p>
+      </div>
+      <app-clip-generation-wizard
+        [video]="r.video"
+        [busy]="busy()"
+        (generate)="onGenerate($event)"
+      />
+    </section>
   </ng-container>
 
   <section class="avc-panel job" *ngIf="activeJob() as job">
-    <div class="avc-label">Processing job</div>
+    <div class="avc-label">Processing job · AI clipping</div>
     <div class="job__head">
       <div>
         <div class="font-medium">{{ job.status }} · {{ job.current_stage || '—' }}</div>
